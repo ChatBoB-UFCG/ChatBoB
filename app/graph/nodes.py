@@ -8,10 +8,21 @@ from app.core.prompts import (
     STARTER_PROMPT,
     EXTRACT_FROM_MESSAGE_PROMPT,
     GENERATE_QUESTION_PROMPT,
-    FINAL_JSON_PROMPT
 )
 
 llm = get_llm()
+
+
+def _is_empty(value):
+    return value is None or value == "" or value == [] or value == {}
+
+
+def _missing_required(schema_fields, extracted):
+    return [
+        name
+        for name, spec in schema_fields.items()
+        if isinstance(spec, dict) and spec.get("required") and _is_empty(extracted.get(name))
+    ]
 
 def starter_node(state):
     template = ChatPromptTemplate.from_template(STARTER_PROMPT)
@@ -90,6 +101,15 @@ def missing_node(state):
         missing = [field for field in schema_fields if field not in extracted or not extracted[field]]
         state["logs"].append("MISSING: falha ao parsear JSON, usando lógica fallback.")
 
+    added = [
+        field
+        for field in _missing_required(state["schema"].fields, state.get("extracted", {}))
+        if field not in missing
+    ]
+    if added:
+        missing = list(missing) + added
+        state["logs"].append(f"MISSING: obrigatórios sem valor acrescentados: {added}")
+
     state["logs"].append(f"MISSING: campos faltantes identificados: {missing}")
 
     out = {"missing_fields": missing, "logs": state["logs"]}
@@ -132,23 +152,23 @@ def ask_node(state):
         }
 
 def output_node(state):
-    template = ChatPromptTemplate.from_template(FINAL_JSON_PROMPT)
-    chain = template | llm
-    
     current_time_str = datetime.now().isoformat()
     state["logs"].append(f"OUTPUT: gerando JSON final com timestamp {current_time_str}...")
-    
-    resp = chain.invoke({
-        "schema": state["schema"].fields,
-        "extracted": state["extracted"],
-        "current_time": current_time_str
-    }).content.strip()
 
-    state["logs"].append(f"OUTPUT: JSON final gerado: {resp}")
+    schema_fields = state["schema"].fields
+    extracted = state.get("extracted", {})
+    final_json = {
+        "metadata": {
+            "created_at": current_time_str,
+            "source": "ChatBoB",
+            "schema_version": "1.0",
+        },
+        "data": {name: extracted.get(name) for name in schema_fields},
+        "missing_fields": _missing_required(schema_fields, extracted),
+    }
 
-    try:
-        resp = json.loads(resp)
-    except Exception:
-        resp = {}
+    state["logs"].append(
+        f"OUTPUT: JSON final gerado: {json.dumps(final_json, ensure_ascii=False, indent=2)}"
+    )
 
-    return {"final_json": resp, "status_finished": True, "logs": state["logs"], "next": END}
+    return {"final_json": final_json, "status_finished": True, "logs": state["logs"], "next": END}
