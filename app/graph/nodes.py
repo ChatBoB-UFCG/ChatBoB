@@ -17,12 +17,73 @@ def _is_empty(value):
     return value is None or value == "" or value == [] or value == {}
 
 
-def _missing_required(schema_fields, extracted):
+def _subfields(spec):
+    fields = spec.get("fields") if isinstance(spec, dict) else None
+    return fields if isinstance(fields, dict) and fields else None
+
+
+def _missing_subfields(name, subfields, value):
+    current = value if isinstance(value, dict) else {}
     return [
-        name
-        for name, spec in schema_fields.items()
-        if isinstance(spec, dict) and spec.get("required") and _is_empty(extracted.get(name))
+        f"{name}.{sub}"
+        for sub, sub_spec in subfields.items()
+        if isinstance(sub_spec, dict) and sub_spec.get("required") and _is_empty(current.get(sub))
     ]
+
+
+def _missing_required(schema_fields, extracted):
+    missing = []
+    for name, spec in schema_fields.items():
+        if not isinstance(spec, dict) or not spec.get("required"):
+            continue
+        value = extracted.get(name)
+        subfields = _subfields(spec)
+        paths = _missing_subfields(name, subfields, value) if subfields else []
+        if paths:
+            missing += paths
+        elif _is_empty(value):
+            missing.append(name)
+    return missing
+
+
+def _fallback_missing(schema_fields, extracted):
+    missing = []
+    for name, spec in schema_fields.items():
+        value = extracted.get(name)
+        subfields = _subfields(spec)
+        paths = _missing_subfields(name, subfields, value) if subfields and spec.get("required") else []
+        if paths:
+            missing += paths
+        elif not value:
+            missing.append(name)
+    return missing
+
+
+def _merge_extracted(schema_fields, extracted, partial):
+    ignored = []
+    for name, value in partial.items():
+        subfields = _subfields(schema_fields.get(name))
+        if not subfields:
+            extracted[name] = value
+            continue
+        if not isinstance(value, dict):
+            ignored.append(name)
+            continue
+        previous = extracted.get(name)
+        merged = dict(previous) if isinstance(previous, dict) else {}
+        merged.update({sub: v for sub, v in value.items() if sub in subfields and v is not None})
+        if merged:
+            extracted[name] = merged
+    return ignored
+
+
+def _final_value(spec, value):
+    subfields = _subfields(spec)
+    if not subfields:
+        return value
+    if not isinstance(value, dict) or _is_empty(value):
+        return None
+    return {sub: value.get(sub) for sub in subfields}
 
 def starter_node(state):
     template = ChatPromptTemplate.from_template(STARTER_PROMPT)
@@ -74,7 +135,9 @@ def extractor_node(state):
         partial = {}
 
     extracted = state["extracted"]
-    extracted.update(partial)
+    ignored = _merge_extracted(state["schema"].fields, extracted, partial)
+    if ignored:
+        state['logs'].append(f"EXTRACTOR: valor que não é objeto ignorado em campos com subcampos: {ignored}")
 
     state['logs'].append(f"EXTRACTOR: extraído {partial}")
     return {"extracted": extracted, "next": "missing", "logs": state["logs"]}
@@ -98,7 +161,7 @@ def missing_node(state):
     except Exception:
         schema_fields = state["schema"].fields
         extracted = state.get("extracted", {})
-        missing = [field for field in schema_fields if field not in extracted or not extracted[field]]
+        missing = _fallback_missing(schema_fields, extracted)
         state["logs"].append("MISSING: falha ao parsear JSON, usando lógica fallback.")
 
     added = [
@@ -163,7 +226,7 @@ def output_node(state):
             "source": "ChatBoB",
             "schema_version": "1.0",
         },
-        "data": {name: extracted.get(name) for name in schema_fields},
+        "data": {name: _final_value(spec, extracted.get(name)) for name, spec in schema_fields.items()},
         "missing_fields": _missing_required(schema_fields, extracted),
     }
 
