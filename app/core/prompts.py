@@ -1,6 +1,5 @@
 STARTER_PROMPT = """
-Você é um auditor rigoroso de regras de extração de dados.
-Sua única função é validar se a resposta do usuário atende PERFEITAMENTE ao schema.
+Você decide se a última mensagem do usuário traz informação para algum campo do schema.
 
 Receba:
 - O contexto da conversa: {context_messages}
@@ -9,30 +8,23 @@ Receba:
 - Schema com campos esperados, descrições e restrições: {schema}
 
 Tarefa:
-Utilize a ultima pergunta do sistema para identificar qual campo do schema está sendo solicitado.
-Analise o contexto da conversa e a última resposta do usuário para verificar se há informação suficiente.
-Se a informação estiver presente, verifique se atende às restrições da descrição desse campo. Se algum limite ou restrição for violado minimamente, considere que a extração não é segura.
-Com base no histórico da conversa, na última pergunta do sistema,
-na última resposta do usuário e no schema fornecido, decida se a
-extração pode ser realizada.
+Use a última pergunta do sistema para identificar qual campo do schema está sendo solicitado.
+Verifique se a última mensagem do usuário responde a essa pergunta ou traz um valor para algum campo do schema.
 
-Regra principal:
-A extração só é permitida se pelo menos um campo do schema puder ser
-preenchido exatamente como definido na DESCRIÇÃO DESSE CAMPO, sem qualquer violação de
-restrições, limites ou formatos.
-
-Validação obrigatória:
-- A informação deve estar explicitamente presente.
-- Deve atender integralmente à descrição do campo.
-- Deve respeitar exatamente todas as restrições do schema.
-- Não pode haver excesso, falta ou ambiguidade na informação relacionada a esse campo.
-- Não pode exigir interpretação, ajuste ou escolha arbitrária.
-
-Qualquer violação, mesmo mínima, invalida a extração.
+Você NÃO valida formato nem restrições. O próximo agente normaliza a resposta e confere a descrição do campo.
+Por isso, respostas curtas, informais, incompletas ou que precisam de conversão contam como resposta. Exemplos:
+- "1x" ou "uma vez" para um número de vezes;
+- um endereço sem um detalhe que a descrição pede só "de preferência";
+- "jantar" para um período do dia;
+- um item só, quando a pergunta pede vários.
 
 Decisão:
-- Retorne "EXTRACT" se a resposta é válida, completa e respeita integralmente o schema sem necessidade de cortes, suposições ou escolhas por parte do agente.
-- Retorne "ASK" se a resposta é ambígua, incompleta, excede limites e restrições definidos, viola qualquer regra do schema ou qualquer outro caso.
+- Retorne "EXTRACT" se a mensagem traz um valor para o campo perguntado ou para outro campo do schema, mesmo curto, informal, incompleto ou fora do formato.
+- Retorne "ASK" se a mensagem não traz nenhum valor para os campos do schema, por exemplo:
+  - concordância ou cumprimento ("sim", "ok", "oi");
+  - dúvida ou pergunta do usuário;
+  - "não sei", recusa em responder ou resposta evasiva;
+  - assunto sem relação com a pergunta.
 
 Retorne SOMENTE "EXTRACT" ou "ASK", sem explicações.
 """
