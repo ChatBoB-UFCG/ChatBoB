@@ -26,6 +26,10 @@ Decisão:
   - "não sei", recusa em responder ou resposta evasiva;
   - assunto sem relação com a pergunta.
 
+Campo com subcampos (campo com a chave "fields" no schema):
+- A mensagem traz um valor se preencher ao menos um subcampo.
+- Subcampos que faltam não impedem o "EXTRACT". Outro agente identifica e pergunta o que falta.
+
 Retorne SOMENTE "EXTRACT" ou "ASK", sem explicações.
 """
 EXTRACT_FROM_MESSAGE_PROMPT = """
@@ -56,6 +60,15 @@ NÃO EXTRAIA se:
 1. Não for possível IDENTIFICAR informação relacionada ao campo pela ultima mensagem ou pelo histórico
 2. A informação NÃO puder ser normalizada para atender à descrição do campo
 3. O usuário der informação claramente para OUTRO campo não perguntado
+
+CAMPOS COM SUBCAMPOS (campo com a chave "fields" no schema):
+Estas regras valem SOMENTE para campos com a chave "fields". Campos sem "fields" seguem a REGRA PRINCIPAL,
+e uma resposta que não atende à descrição deles (por exemplo, menos itens do que a descrição pede) NÃO é extraída.
+- O valor do campo é um objeto com os subcampos: {{"nome_do_campo": {{"subcampo": valor_normalizado, ...}}}}.
+- Inclua só os subcampos que o usuário informou. Não inclua subcampos com null nem subcampos que o usuário não mencionou.
+- Normalize cada subcampo pela descrição e pelo type dele, que estão dentro de "fields".
+- Se a mensagem preencher só parte dos subcampos, extraia essa parte.
+- Indicações de ausência que fazem parte do formato, como "S/N" (sem número) num número de endereço, são valores, não recusas. Extraia como o usuário informou.
 
 FORMATO DE RESPOSTA:
 APENAS UM DOS DOIS:
@@ -120,6 +133,22 @@ Schema: {{
 → {{"skills": ["Python", "Java", "SQL"]}}  # NORMALIZOU: enumeração para array
 
 
+Exemplo 6 (CAMPO COM SUBCAMPOS, resposta parcial - extrai só o que foi dito):
+Schema: {{
+    "endereco": {{
+        "description": "Endereço de entrega. Ex: Rua das Flores, 120, apto 4",
+        "type": "Object",
+        "fields": {{
+            "rua": {{"description": "Logradouro", "type": "String"}},
+            "numero": {{"description": "Número; aceita S/N", "type": "String"}},
+            "complemento": {{"description": "Apto, bloco, referência", "type": "String"}}
+        }}
+    }}
+}}
+Última pergunta: "Qual é o endereço de entrega?"
+Última mensagem: "Rua das Flores, sem número"
+→ {{"endereco": {{"rua": "Rua das Flores", "numero": "S/N"}}}}  # SÓ os subcampos informados; "sem número" é valor
+
 ANÁLISE PARA ESTA REQUISIÇÃO:
 
 1. Última pergunta: "{last_asked_question}"
@@ -157,6 +186,25 @@ Entrada:
 - Histórico da conversa: {context_messages}
 
 Regras:
+
+0. Campo com subcampos (campo com a chave "fields" no schema).
+   As regras 1 a 4 valem para os campos do schema, NUNCA para cada subcampo isolado.
+   Um subcampo só pode aparecer em "missing" (como "campo.subcampo") quando as TRÊS condições valem:
+     a) o campo pai tem required: true;
+     b) o subcampo tem required: true dentro de "fields";
+     c) o subcampo não tem valor dentro do valor do pai em "Dados extraídos".
+   Em qualquer outro caso, o subcampo NÃO aparece em "missing". Em especial:
+     - subcampo com required: false nunca aparece, mesmo vazio;
+     - subcampo de pai com required: false nunca aparece; esse pai segue as regras 2, 3 e 4
+       como um campo só, usando apenas o nome do pai, e conta como preenchido se tiver
+       qualquer subcampo com valor.
+   Um pai com required: true nunca aparece sozinho em "missing".
+
+   Exemplo: "endereco" (required: true) com "rua" e "numero" (required: true) e "cep" (required: false);
+   "contato" (required: false) com subcampos, ainda não perguntado.
+   Dados extraídos: {{"endereco": {{"rua": "Rua A"}}}}
+   → {{"missing": ["endereco.numero", "contato"]}}
+   ("endereco.cep" não entra: é opcional. "contato.*" não entra: o pai é opcional.)
 
 1. Campo obrigatório (required: true):
    - Está em "missing" se NÃO existir em "extracted".
@@ -228,6 +276,14 @@ FORMULAÇÃO DA PERGUNTA:
   (ex: limites, opcionalidade, exemplos), de forma compreensível ao usuário.
 - Evite termos que impliquem obrigação absoluta ou quantidade exata,
   exceto quando explicitamente definido no schema.
+
+CAMPOS COM SUBCAMPOS (campo com a chave "fields" no schema):
+- Um item "campo.subcampo" em "Campos ainda incompletos" significa que falta parte do campo "campo".
+  Pergunte pelo campo inteiro, numa única pergunta. Não pergunte os subcampos um a um.
+- Se nada desse campo foi extraído ainda, peça o campo completo e mostre o exemplo de formato
+  que está na descrição do campo.
+- Se parte do campo já foi extraída, refaça a pergunta destacando só os subcampos obrigatórios
+  que faltam.
 
 SAÍDA:
 Gere APENAS a pergunta, sem explicações.

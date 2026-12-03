@@ -59,6 +59,24 @@ def _fallback_missing(schema_fields, extracted):
     return missing
 
 
+def _subfield_entries_to_drop(schema_fields, extracted, missing):
+    required_paths = set(_missing_required(schema_fields, extracted))
+    dropped = []
+    for entry in missing:
+        if not isinstance(entry, str):
+            continue
+        name = entry.split(".", 1)[0]
+        spec = schema_fields.get(name)
+        if not _subfields(spec):
+            continue
+        if "." in entry:
+            if entry not in required_paths:
+                dropped.append(entry)
+        elif spec.get("required") or not _is_empty(extracted.get(name)):
+            dropped.append(entry)
+    return dropped
+
+
 def _merge_extracted(schema_fields, extracted, partial):
     ignored = []
     for name, value in partial.items():
@@ -163,6 +181,11 @@ def missing_node(state):
         extracted = state.get("extracted", {})
         missing = _fallback_missing(schema_fields, extracted)
         state["logs"].append("MISSING: falha ao parsear JSON, usando lógica fallback.")
+
+    dropped = _subfield_entries_to_drop(state["schema"].fields, state.get("extracted", {}), missing)
+    if dropped:
+        missing = [field for field in missing if field not in dropped]
+        state["logs"].append(f"MISSING: subcampos que não faltam removidos: {dropped}")
 
     added = [
         field

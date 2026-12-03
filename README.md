@@ -111,6 +111,27 @@ The API is available locally at `http://127.0.0.1:8000`. Interactive documentati
 
 Without `schema`, or with `schema: null`, the API responds 422 and does not create the session. Each session uses the schema it was created with until it ends: a new `/start` of an existing session resumes it and ignores the `schema` sent.
 
+A field can have one level of subfields: `"type": "Object"` and a `fields` key with the subfields, each with its own `description`, `type` and `required`. The field is asked once, and the description of the parent field carries the format example:
+
+```json
+"address": {
+  "description": "Delivery address. Ex: Rua das Flores, 120, apt 4, ZIP 58000-000",
+  "type": "Object",
+  "required": true,
+  "fields": {
+    "street": { "description": "Street", "type": "String", "required": true },
+    "number": { "description": "Number; accepts S/N", "type": "String", "required": true },
+    "complement": { "description": "Apartment, block, landmark", "type": "String", "required": false }
+  }
+}
+```
+
+- A required parent is complete when all its required subfields have a value; the bot asks again, highlighting what is missing. An optional parent counts as filled with any subfield.
+- An answer that fills only some subfields keeps the ones already given; a later answer adds to them.
+- `missing_fields` names a missing subfield with its path, such as `address.number`.
+- In `final_json`, `data.<field>` is an object with every subfield of the schema, `null` for the ones not given; an optional parent without a value is `null`.
+- ChatBoB does not validate the schema. The rules of a valid schema (one level, an optional parent cannot have required subfields, a required parent needs at least one required subfield) are checked by ChatBoB-Interface when a schema is registered.
+
 Both session endpoints return the latest `message`/`question_to_ask`, `finished` status, extracted fields, missing fields, conversation context, logs, and `final_json` when available.
 
 When `finished` is `true`, `message` is always the closing message "Obrigado! Suas respostas foram registradas.". This applies to the turn that completes the collection, to any later `/message`, and to `/start` of a completed session. A completed session does not call the LLM again.
