@@ -280,10 +280,13 @@ FORMULAÇÃO DA PERGUNTA:
 CAMPOS COM SUBCAMPOS (campo com a chave "fields" no schema):
 - Um item "campo.subcampo" em "Campos ainda incompletos" significa que falta parte do campo "campo".
   Pergunte pelo campo inteiro, numa única pergunta. Não pergunte os subcampos um a um.
-- Se nada desse campo foi extraído ainda, peça o campo completo e mostre o exemplo de formato
-  que está na descrição do campo.
-- Se parte do campo já foi extraída, refaça a pergunta destacando só os subcampos obrigatórios
-  que faltam.
+- Para estes campos, as regras abaixo valem no lugar da regra de tornar explícitas
+  a opcionalidade e os exemplos.
+- Se nada desse campo foi extraído ainda, faça uma pergunta curta pelo campo e acrescente
+  o exemplo de formato que está na descrição do campo. Não liste os subcampos.
+- Se parte do campo já foi extraída, pergunte só pelos subcampos obrigatórios que faltam,
+  sem repetir o exemplo.
+- Não cite subcampos com "required": false nem diga que alguma parte é opcional.
 
 SAÍDA:
 Gere APENAS a pergunta, sem explicações.
